@@ -1,0 +1,55 @@
+name: Setup libmpv
+description: Install libmpv where a Rust build finds it. apt on Linux, brew on macOS, and on Windows a pinned shinchiro build with an msvc import library generated from the dll.
+
+inputs:
+  mpv-release:
+    description: shinchiro/mpv-winbuild-cmake release tag whose mpv-dev-x86_64 archive Windows takes.
+    required: true
+  mpv-archive:
+    description: The mpv-dev-x86_64 archive name inside that release.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install libmpv (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libmpv-dev
+
+    - name: Install libmpv (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        brew install mpv
+        echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+    - name: Set up the msvc tools (Windows)
+      if: runner.os == 'Windows'
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+
+    # the shinchiro archive holds libmpv-2.dll and a mingw libmpv.dll.a but no
+    # msvc import library, so gendef writes the def and lib.exe the mpv.lib
+    - name: Install libmpv (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      env:
+        MPV_RELEASE: ${{ inputs.mpv-release }}
+        MPV_ARCHIVE: ${{ inputs.mpv-archive }}
+      run: |
+        prefix="$(cygpath -m "$GITHUB_WORKSPACE")/libmpv"
+        mkdir -p "$prefix"
+        curl -sSL -o "$RUNNER_TEMP/mpv-dev.7z" \
+          "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$MPV_RELEASE/$MPV_ARCHIVE"
+        7z x -y -o"$prefix" "$RUNNER_TEMP/mpv-dev.7z" > /dev/null
+        /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-tools
+        cd "$prefix"
+        /c/msys64/mingw64/bin/gendef.exe libmpv-2.dll
+        lib.exe /nologo /def:libmpv-2.def /machine:x64 /out:mpv.lib
+        test -f mpv.lib
+        echo "MPV_LIB_DIR=$prefix" >> "$GITHUB_ENV"
+        echo "$(cygpath -w "$prefix")" >> "$GITHUB_PATH"
