@@ -26,12 +26,6 @@ runs:
         brew install mpv
         echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-    - name: Set up the msvc tools (Windows)
-      if: runner.os == 'Windows'
-      uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x64
-
     # the shinchiro archive holds libmpv-2.dll and a mingw libmpv.dll.a but no
     # msvc import library, so gendef writes the def and lib.exe the mpv.lib.
     # dash flags because git bash rewrites /nologo into a windows path
@@ -50,7 +44,11 @@ runs:
         /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-tools
         cd "$prefix"
         /c/msys64/mingw64/bin/gendef.exe libmpv-2.dll
-        lib.exe -nologo -def:libmpv-2.def -machine:x64 -out:mpv.lib
+        # lib.exe by path: loading vcvars into the job would also export visual
+        # studio's own VCPKG_ROOT and hide the packages the caller installed
+        vs_root="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')"
+        msvc_tools="$(ls -d "$(cygpath -u "$vs_root")/VC/Tools/MSVC"/* | sort -V | tail -1)"
+        "$msvc_tools/bin/Hostx64/x64/lib.exe" -nologo -def:libmpv-2.def -machine:x64 -out:mpv.lib
         test -f mpv.lib
         echo "MPV_LIB_DIR=$prefix" >> "$GITHUB_ENV"
         echo "$(cygpath -w "$prefix")" >> "$GITHUB_PATH"
